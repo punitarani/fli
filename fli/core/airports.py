@@ -1,5 +1,6 @@
 """Airport search utilities for looking up airports by city or name."""
 
+import heapq
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -118,101 +119,67 @@ def search_airports(query: str, limit: int = 10) -> list[AirportMatch]:
     if not query_lower or limit < 1:
         return []
 
-    results: list[AirportMatch] = []
+    # Rank lightweight (-score, code, match_type) tuples and only build
+    # AirportMatch models for the final top ``limit`` results.
+    ranked: list[tuple[float, str, MatchType]] = []
     seen_codes: set[str] = set()
+
+    def _add(code: str, match_type: MatchType, score: float) -> None:
+        if code not in seen_codes:
+            ranked.append((-score, code, match_type))
+            seen_codes.add(code)
 
     # Priority 1: Exact IATA code match
     query_upper = query.strip().upper()
     if query_upper in Airport.__members__:
-        airport = Airport[query_upper]
-        results.append(
-            AirportMatch(
-                code=airport, name=display_name(airport), match_type="iata_exact", score=100.0
-            )
-        )
-        seen_codes.add(query_upper)
+        _add(query_upper, "iata_exact", 100.0)
 
     # Priority 2: Exact city name lookup (handles "new york" -> JFK, LGA, EWR)
     if query_lower in CITY_AIRPORTS:
         for code in CITY_AIRPORTS[query_lower]:
-            if code not in seen_codes:
-                airport = Airport[code]
-                results.append(
-                    AirportMatch(
-                        code=airport, name=display_name(airport), match_type="city", score=90.0
-                    )
-                )
-                seen_codes.add(code)
+            _add(code, "city", 90.0)
 
     # Priority 3: Partial city name match (handles "new yo" matching "new york")
-    if query_lower not in CITY_AIRPORTS:
+    else:
         for city, codes in CITY_AIRPORTS.items():
             if city.startswith(query_lower):
                 for code in codes:
-                    if code not in seen_codes:
-                        airport = Airport[code]
-                        results.append(
-                            AirportMatch(
-                                code=airport,
-                                name=display_name(airport),
-                                match_type="city",
-                                score=80.0,
-                            )
-                        )
-                        seen_codes.add(code)
+                    _add(code, "city", 80.0)
 
     # Priority 4: Airport name substring match.
-    # Iterate the raw dict instead of the Enum — skips Enum-member
-    # attribute access (``.value``, ``.name``) on each of ~7,900 entries,
-    # which is the dominant cost when no other priority matched first.
-    for code, airport_name in AIRPORT_NAMES.items():
+    # Match on the name users see, not the internal " (CODE)" uniqueness suffix.
+    # The lowered display names are computed once and cached on the function.
+    lowered_names = getattr(search_airports, "_lowered_names", None)
+    if lowered_names is None:
+        lowered_names = search_airports._lowered_names = {
+            code: name.removesuffix(f" ({code})").lower() for code, name in AIRPORT_NAMES.items()
+        }
+    for code, name_lower in lowered_names.items():
         if code in seen_codes:
             continue
-        # Match on the name users see, not the internal " (CODE)" uniqueness suffix.
-        airport_name_lower = airport_name.removesuffix(f" ({code})").lower()
-        if query_lower in airport_name_lower:
+        pos = name_lower.find(query_lower)
+        if pos >= 0:
             # 0.1-per-position weight keeps name matches (max ~70) below
             # city matches (80) regardless of where the substring lands.
-            pos = airport_name_lower.find(query_lower)
-            score = 70.0 - (pos * 0.1)
-            results.append(
-                AirportMatch(
-                    code=Airport[code],
-                    name=display_name(Airport[code]),
-                    match_type="name",
-                    score=score,
-                )
-            )
+            ranked.append((-(70.0 - (pos * 0.1)), code, "name"))
             seen_codes.add(code)
 
     # Priority 5: Exact ICAO code match (e.g. "KJFK" -> JFK), mirroring resolve_airport().
     # Scored below city/name matches on purpose - see the docstring.
     iata_from_icao = icao_to_iata(query_upper)
-    if iata_from_icao in Airport.__members__ and iata_from_icao not in seen_codes:
-        airport = Airport[iata_from_icao]
-        results.append(
-            AirportMatch(
-                code=airport, name=display_name(airport), match_type="icao_exact", score=65.0
-            )
-        )
-        seen_codes.add(iata_from_icao)
+    if iata_from_icao in Airport.__members__:
+        _add(iata_from_icao, "icao_exact", 65.0)
 
     # Priority 6: IATA code prefix match (handles "SF" matching "SFO").
     if len(query_upper) <= 3:
         for code in AIRPORT_NAMES:
-            if code in seen_codes:
-                continue
             if code.startswith(query_upper):
-                results.append(
-                    AirportMatch(
-                        code=Airport[code],
-                        name=display_name(Airport[code]),
-                        match_type="iata_prefix",
-                        score=60.0,
-                    )
-                )
-                seen_codes.add(code)
+                _add(code, "iata_prefix", 60.0)
 
-    # Sort by score descending, then by IATA code alphabetically.
-    results.sort(key=lambda m: (-m.score, m.code.name))
-    return results[:limit]
+    # Sort by score descending, then by IATA code alphabetically (codes are unique).
+    return [
+        AirportMatch(
+            code=Airport[code], name=display_name(Airport[code]), match_type=match_type, score=-neg
+        )
+        for neg, code, match_type in heapq.nsmallest(limit, ranked)
+    ]
