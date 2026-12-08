@@ -202,3 +202,30 @@ class TestIcaoLookup:
         results = search_airports("sant", limit=1000)
         assert results[0].match_type == "name"
         assert "TUC" in {r.code.name for r in results}  # still offered, just not first
+
+
+class TestAccentsAndCitiesMissingFromNames:
+    """Accents do not matter, and cities absent from their airports' names still resolve."""
+
+    def test_accented_query_finds_a_plain_name(self):
+        """The data spells Santa Marta's airport "Simon Bolivar International Airport"."""
+        assert "SMR" in {r.code.name for r in search_airports("Simón Bolívar")}
+
+    def test_plain_query_finds_an_accented_name(self):
+        results = search_airports("alesund")
+        assert results[0].code is Airport.AES
+        assert results[0].name == "Ålesund Airport"
+
+    def test_accented_query_finds_a_city_alias(self):
+        codes = {r.code for r in search_airports("São Paulo")}
+        assert {Airport.GRU, Airport.CGH} <= codes
+
+    def test_cities_missing_from_airport_names(self):
+        for city, airport in (("Guayaquil", Airport.GYE), ("SANTA MARTA", Airport.SMR)):
+            results = search_airports(city)
+            assert results[0].code is airport
+            assert results[0].match_type == "city"
+
+    def test_exact_city_needs_the_whole_name(self):
+        """A partial name such as "santa mar" does not reach EXACT_CITY_AIRPORTS."""
+        assert Airport.SMR not in {r.code for r in search_airports("santa mar", limit=1000)}

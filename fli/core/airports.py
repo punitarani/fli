@@ -1,5 +1,6 @@
 """Airport search utilities for looking up airports by city or name."""
 
+import unicodedata
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -7,6 +8,20 @@ from pydantic import BaseModel, ConfigDict, Field
 from fli.core.parsers import icao_to_iata
 from fli.models import Airport, display_name
 from fli.models.airport import AIRPORT_NAMES
+
+
+def _fold(text: str) -> str:
+    """Lower-case ``text`` and drop its accents, so "José" and "Jose" compare equal.
+
+    NFKD splits an accented letter into its base letter and combining marks,
+    which are then dropped. Letters with no decomposition, such as "ø" or "ł",
+    are kept as they are.
+    """
+    text = text.lower()
+    if text.isascii():
+        return text
+    return "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
+
 
 # Curated mapping of city names and common abbreviations to IATA codes.
 # Provides multi-airport groupings (e.g., "new york" -> JFK, LGA, EWR) and
@@ -66,10 +81,28 @@ CITY_AIRPORTS: dict[str, list[str]] = {
     "honolulu": ["HNL"],
 }
 
-for _city, _codes in CITY_AIRPORTS.items():
-    for _code in _codes:
-        if _code not in AIRPORT_NAMES:
-            raise RuntimeError(f"CITY_AIRPORTS[{_city!r}] references unknown IATA code {_code!r}")
+# Cities whose airport's name does not contain the city, so name search cannot
+# find them: Guayaquil's GYE is José Joaquín de Olmedo, and Santa Marta's SMR
+# is Simón Bolívar. Unlike CITY_AIRPORTS, these match only the whole city name,
+# so a partial "Santa..." search still leads with airport names.
+EXACT_CITY_AIRPORTS: dict[str, list[str]] = {
+    "guayaquil": ["GYE"],
+    "santa marta": ["SMR"],
+}
+
+for _table_name, _table in (
+    ("CITY_AIRPORTS", CITY_AIRPORTS),
+    ("EXACT_CITY_AIRPORTS", EXACT_CITY_AIRPORTS),
+):
+    for _city, _codes in _table.items():
+        # Queries are folded before lookup, so a key with capitals or accents never matches.
+        if _fold(_city) != _city:
+            raise RuntimeError(f"{_table_name}[{_city!r}] must be lower-case without accents")
+        for _code in _codes:
+            if _code not in AIRPORT_NAMES:
+                raise RuntimeError(
+                    f"{_table_name}[{_city!r}] references unknown IATA code {_code!r}"
+                )
 
 MatchType = Literal["iata_exact", "icao_exact", "iata_prefix", "city", "name"]
 
@@ -92,6 +125,7 @@ def search_airports(query: str, limit: int = 10) -> list[AirportMatch]:
 
       1. iata_exact  (score 100) - query is an exact IATA code (e.g. "JFK")
       2. city        (score 90)  - query is an exact city/alias in CITY_AIRPORTS
+                                   or EXACT_CITY_AIRPORTS
       3. city        (score 80)  - query is a prefix of a city in CITY_AIRPORTS
       4. name        (score <=70) - query is a substring of an airport's name;
                                    earlier match position scores higher
@@ -106,6 +140,9 @@ def search_airports(query: str, limit: int = 10) -> list[AirportMatch]:
     Within a single result list, each IATA code appears at most once: the
     highest-priority match wins.
 
+    City and name matching ignores case and accents: "José" finds "Jose",
+    and "Alesund" finds "Ålesund Airport".
+
     Args:
         query: Search string (e.g., "new york", "san fran", "JFK", "heathrow").
         limit: Maximum results to return. Values < 1 yield an empty list.
@@ -114,7 +151,7 @@ def search_airports(query: str, limit: int = 10) -> list[AirportMatch]:
         List of matching airports sorted by relevance (best match first).
 
     """
-    query_lower = query.strip().lower()
+    query_lower = _fold(query.strip())
     if not query_lower or limit < 1:
         return []
 
@@ -133,8 +170,9 @@ def search_airports(query: str, limit: int = 10) -> list[AirportMatch]:
         seen_codes.add(query_upper)
 
     # Priority 2: Exact city name lookup (handles "new york" -> JFK, LGA, EWR)
-    if query_lower in CITY_AIRPORTS:
-        for code in CITY_AIRPORTS[query_lower]:
+    exact_city_codes = CITY_AIRPORTS.get(query_lower) or EXACT_CITY_AIRPORTS.get(query_lower)
+    if exact_city_codes:
+        for code in exact_city_codes:
             if code not in seen_codes:
                 airport = Airport[code]
                 results.append(
@@ -170,6 +208,8 @@ def search_airports(query: str, limit: int = 10) -> list[AirportMatch]:
             continue
         # Match on the name users see, not the internal " (CODE)" uniqueness suffix.
         airport_name_lower = airport_name.removesuffix(f" ({code})").lower()
+        if not airport_name_lower.isascii():
+            airport_name_lower = _fold(airport_name_lower)
         if query_lower in airport_name_lower:
             # 0.1-per-position weight keeps name matches (max ~70) below
             # city matches (80) regardless of where the substring lands.
