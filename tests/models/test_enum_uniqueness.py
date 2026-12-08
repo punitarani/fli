@@ -60,3 +60,9 @@ def test_jx_is_starlux():
 def test_h4_is_hisky_europe():
     """Google returns H4 for HiSky Europe (e.g. Brussels-Bucharest); unknown codes drop the row."""
     assert display_name(Airline.H4) == "HiSky Europe"
+
+
+def test_gye_is_jose_joaquin_de_olmedo():
+    """GYE is Guayaquil's José Joaquín de Olmedo; Simón Bolívar is SMR, in Santa Marta."""
+    assert display_name(Airport.GYE) == "Jose Joaquin de Olmedo International Airport"
+    assert display_name(Airport.SMR) == "Simon Bolivar International Airport"
