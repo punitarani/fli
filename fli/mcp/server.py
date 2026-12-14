@@ -144,6 +144,13 @@ class FlightSearchParams(BaseModel):
     departure_window: str | None = Field(
         None, description="Preferred departure time window in 'HH-HH' 24h format (e.g., '6-20')"
     )
+    return_departure_window: str | None = Field(
+        None,
+        description=(
+            "Round-trip only: departure time window for the return flight in 'HH-HH' "
+            "24h format. Defaults to departure_window."
+        ),
+    )
     airlines: list[str] | None = Field(
         None, description="Filter by airline IATA codes (e.g., ['BA', 'AA'])"
     )
@@ -722,6 +729,9 @@ def _build_flight_filters(
         return_date=params.return_date,
         time_restrictions=time_restrictions,
     )
+    return_window = getattr(params, "return_departure_window", None)
+    if return_window and params.return_date and len(segments) == 2:
+        segments[1].time_restrictions = build_time_restrictions(return_window)
 
     # Parse new filters
     emissions_filter = parse_emissions(params.emissions)
@@ -1373,6 +1383,13 @@ def search_flights(
         str | None,
         Field(description="Departure time window in 'HH-HH' 24h format (e.g., '6-20')"),
     ] = None,
+    return_departure_window: Annotated[
+        str | None,
+        Field(
+            description="Round-trip only: return flight departure window in 'HH-HH' 24h "
+            "format (e.g., '15-23'). Defaults to departure_window."
+        ),
+    ] = None,
     airlines: Annotated[
         list[str] | None,
         Field(description="Filter by airline IATA codes (e.g., ['BA', 'AA'])"),
@@ -1503,6 +1520,7 @@ def search_flights(
         departure_date=departure_date,
         return_date=return_date,
         departure_window=effective_departure_window,
+        return_departure_window=return_departure_window,
         airlines=airlines,
         cabin_class=cabin_class,
         max_stops=max_stops,
