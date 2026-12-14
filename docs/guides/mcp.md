@@ -79,6 +79,7 @@ Search for flights between two airports on a specific date.
 | `cabin_class` | string | No | ECONOMY | ECONOMY, PREMIUM_ECONOMY, BUSINESS, or FIRST |
 | `max_stops` | string | No | ANY | ANY, NON_STOP, ONE_STOP, or TWO_PLUS_STOPS |
 | `departure_window` | string | No | null | Time window in 'HH-HH' format (e.g., '6-20') |
+| `return_departure_window` | string | No | null | Round trips: return-flight window in 'HH-HH' format; defaults to `departure_window` |
 | `airlines` | list | No | null | Filter by airline codes (e.g., ['BA', 'AA']) |
 | `exclude_airlines` | list | No | null | Airline IATA codes to **exclude** from results |
 | `alliance` | list | No | null | Restrict to ONEWORLD / SKYTEAM / STAR_ALLIANCE |
