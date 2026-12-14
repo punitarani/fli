@@ -65,6 +65,7 @@ The MCP server provides these main tools:
 | `cabin_class`       | string | ECONOMY, PREMIUM_ECONOMY, BUSINESS, or FIRST                |
 | `max_stops`         | string | ANY, NON_STOP, ONE_STOP, or TWO_PLUS_STOPS                  |
 | `departure_window`  | string | Time window in 'HH-HH' format (e.g., '6-20')                |
+| `return_departure_window` | string | Return-flight window for round trips; defaults to `departure_window` |
 | `airlines`          | list   | Filter by airline codes (e.g., ['BA', 'AA'])                |
 | `exclude_airlines`  | list   | Airline IATA codes to **exclude** (e.g., ['DL', 'B6'])      |
 | `alliance`          | list   | Restrict to alliances: ONEWORLD, SKYTEAM, STAR_ALLIANCE     |

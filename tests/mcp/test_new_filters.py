@@ -176,6 +176,46 @@ class TestSearchFlightsNewFilters:
 # ---------------------------------------------------------------------------
 
 
+class TestReturnDepartureWindow:
+    def test_return_leg_gets_its_own_window(self, captured_search):
+        params = FlightSearchParams(
+            origin="ATL",
+            destination="LGA",
+            departure_date=_future(30),
+            return_date=_future(32),
+            departure_window="20-23",
+            return_departure_window="15-23",
+        )
+        assert _search_flights_from_params(params)["success"] is True
+        outbound, inbound = captured_search["filters"].flight_segments
+        assert outbound.time_restrictions.earliest_departure == 20
+        assert inbound.time_restrictions.earliest_departure == 15
+        assert inbound.time_restrictions.latest_departure == 23
+
+    def test_return_leg_defaults_to_departure_window(self, captured_search):
+        params = FlightSearchParams(
+            origin="ATL",
+            destination="LGA",
+            departure_date=_future(30),
+            return_date=_future(32),
+            departure_window="20-23",
+        )
+        _search_flights_from_params(params)
+        _, inbound = captured_search["filters"].flight_segments
+        assert inbound.time_restrictions.earliest_departure == 20
+
+    def test_ignored_for_one_way(self, captured_search):
+        params = FlightSearchParams(
+            origin="ATL",
+            destination="LGA",
+            departure_date=_future(30),
+            return_departure_window="15-23",
+        )
+        _search_flights_from_params(params)
+        (only,) = captured_search["filters"].flight_segments
+        assert only.time_restrictions is None
+
+
 class TestSearchDatesNewFilters:
     def test_currency_language_country_flow_to_search_kwargs(self, captured_dates):
         params = DateSearchParams(
