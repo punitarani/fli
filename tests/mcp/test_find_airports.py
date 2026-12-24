@@ -21,6 +21,16 @@ class TestFindAirports:
         assert top["code"] == "JFK"
         assert top["match_type"] == "icao_exact"
 
+    def test_server_cap_limits_airports(self, monkeypatch):
+        monkeypatch.setattr("fli.mcp.server.CONFIG.max_results", 1)
+        result = _find_airports_impl("new york", limit=10)
+        assert result["count"] == len(result["airports"]) == 1
+
+    def test_smaller_requested_limit_wins(self, monkeypatch):
+        monkeypatch.setattr("fli.mcp.server.CONFIG.max_results", 3)
+        result = _find_airports_impl("new york", limit=2)
+        assert result["count"] == len(result["airports"]) == 2
+
     def test_city_query_returns_multiple_airports(self):
         result = _find_airports_impl("new york")
         codes = {a["code"] for a in result["airports"]}
