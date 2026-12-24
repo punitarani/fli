@@ -2040,6 +2040,8 @@ def _get_booking_options_from_params(
 
 def _find_airports_impl(query: str, limit: int = 10) -> dict[str, Any]:
     """Run search_airports and shape the result into the MCP response dict."""
+    if CONFIG.max_results:
+        limit = min(limit, CONFIG.max_results)
     try:
         results = search_airports(query, limit=limit)
     except Exception as exc:
