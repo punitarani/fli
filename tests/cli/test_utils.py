@@ -287,13 +287,17 @@ def test_display_multi_city_three_legs():
 
 
 def test_display_round_trip_price_asymmetric():
-    """When leg prices differ, total should be the outbound price, not the sum."""
+    """When leg prices differ, total is the pinned return row's fare, not the sum.
+
+    The outbound row carries the minimum "from $X" round-trip fare; once an
+    outbound is pinned, the return row carries the real fare for that pair.
+    """
     outbound = _make_flight_result(price=400.0)
     return_flight = _make_flight_result(price=350.0)
 
     output = _capture_display([(outbound, return_flight)])
 
-    assert "$400.00" in output
+    assert "$350.00" in output
     assert "$750.00" not in output
 
 
