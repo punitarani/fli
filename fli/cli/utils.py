@@ -456,19 +456,20 @@ def display_flight_results(
             else flight_segments[0]
         )
         total_price = price_segment.price
-        table.add_row(
-            "Total Price", format_price(total_price, price_segment.currency or default_currency)
+        price_currency = (
+            price_segment.currency or flight_segments[0].currency or default_currency
         )
+        table.add_row("Total Price", format_price(total_price, price_currency))
 
         total_duration = sum(flight.duration for flight in flight_segments)
         table.add_row("Total Duration", format_duration(total_duration))
         total_stops = sum(flight.stops for flight in flight_segments)
         table.add_row("Total Stops", str(total_stops))
 
-        # Self-transfer / mixed-cabin warnings
-        if price_segment.self_transfer:
+        # Self-transfer / mixed-cabin warnings (check all segments, not just the priced one)
+        if any(flight.self_transfer for flight in flight_segments):
             table.add_row("Self transfer", "yes (separate tickets)")
-        if price_segment.mixed_cabin:
+        if any(flight.mixed_cabin for flight in flight_segments):
             table.add_row("Mixed cabin", "yes")
 
         # Per-flight booking deep-link (when available)
