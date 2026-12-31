@@ -617,11 +617,17 @@ def _serialize_flight_result(
     segments = list(flight)
 
     if len(segments) == 2 and is_round_trip:
-        # Google Flights returns the full round-trip price on the outbound leg
+        # Outbound rows carry the minimum "from $X" round-trip fare; once an
+        # outbound is pinned, the return row carries the actual total round-trip
+        # fare for that specific (outbound, return) pair (falling back to
+        # outbound.price only when Google omits a return-row fare).
         outbound, return_flight = segments
+        ret_price = getattr(return_flight, "price", None)
+        use_return_price = isinstance(ret_price, int | float) and not isinstance(ret_price, bool)
+        price_source = return_flight if use_return_price else outbound
         out = {
-            "price": outbound.price,
-            "currency": outbound.currency or CONFIG.default_currency,
+            "price": price_source.price,
+            "currency": price_source.currency or outbound.currency or CONFIG.default_currency,
             "legs": [
                 *[_serialize_flight_leg(leg) for leg in outbound.legs],
                 *[_serialize_flight_leg(leg) for leg in return_flight.legs],

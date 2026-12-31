@@ -213,7 +213,12 @@ def test_filter_dates_by_days():
 
 
 def _make_flight_result(
-    price: float, airline=Airline.DL, flight_number="DL123", currency: str | None = "USD"
+    price: float,
+    airline=Airline.DL,
+    flight_number="DL123",
+    currency: str | None = "USD",
+    self_transfer: bool = False,
+    mixed_cabin: bool = False,
 ) -> FlightResult:
     """Create a FlightResult for testing display."""
     now = datetime.now()
@@ -222,6 +227,8 @@ def _make_flight_result(
         currency=currency,
         duration=300,
         stops=0,
+        self_transfer=self_transfer,
+        mixed_cabin=mixed_cabin,
         legs=[
             FlightLeg(
                 airline=airline,
@@ -287,14 +294,40 @@ def test_display_multi_city_three_legs():
 
 
 def test_display_round_trip_price_asymmetric():
-    """When leg prices differ, total should be the outbound price, not the sum."""
+    """When leg prices differ, total is the pinned return row's fare, not the sum.
+
+    The outbound row carries the minimum "from $X" round-trip fare; once an
+    outbound is pinned, the return row carries the real fare for that pair.
+    """
     outbound = _make_flight_result(price=400.0)
     return_flight = _make_flight_result(price=350.0)
 
     output = _capture_display([(outbound, return_flight)])
 
-    assert "$400.00" in output
+    assert "$350.00" in output
     assert "$750.00" not in output
+
+
+def test_display_round_trip_preserves_outbound_warnings():
+    """Outbound self-transfer/mixed-cabin warnings must show even when return is priced."""
+    outbound = _make_flight_result(price=400.0, self_transfer=True, mixed_cabin=True)
+    return_flight = _make_flight_result(price=350.0, self_transfer=False, mixed_cabin=False)
+
+    output = _capture_display([(outbound, return_flight)], trip_type=TripType.ROUND_TRIP)
+
+    assert "Self transfer" in output
+    assert "Mixed cabin" in output
+
+
+def test_display_round_trip_currency_falls_back_to_outbound():
+    """When return row has a price but no currency, text output falls back to outbound currency."""
+    outbound = _make_flight_result(price=400.0, currency="EUR")
+    return_flight = _make_flight_result(price=350.0, currency=None)
+
+    output = _capture_display([(outbound, return_flight)], trip_type=TripType.ROUND_TRIP)
+
+    assert "€350.00" in output
+    assert "$350.00" not in output
 
 
 def test_display_flight_results_shows_booking_url_footer():

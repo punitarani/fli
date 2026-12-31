@@ -271,11 +271,13 @@ def serialize_flight_result(
     segments = list(flight_data)
 
     if len(segments) == 2:
-        # Round-trip: Google Flights returns the full RT price on the outbound leg.
+        # Outbound carries the minimum "from $X" round-trip fare; the pinned
+        # return row carries the actual total round-trip fare for the pair.
         outbound, return_flight = segments
+        price_source = return_flight if return_flight.price is not None else outbound
         out = {
-            "price": outbound.price,
-            "currency": outbound.currency or default_currency,
+            "price": price_source.price,
+            "currency": price_source.currency or outbound.currency or default_currency,
             "duration": outbound.duration + return_flight.duration,
             "stops": outbound.stops + return_flight.stops,
             "outbound": _serialize_flight_segment_result(outbound),
@@ -445,23 +447,29 @@ def display_flight_results(
         table.add_column("Label", style="blue")
         table.add_column("Value", style="green")
 
-        # Google Flights returns the full trip price on the outbound leg for round-trips,
-        # and on the final leg for multi-city trips.
-        price_segment = flight_segments[-1] if is_multi_city else flight_segments[0]
-        total_price = price_segment.price
-        table.add_row(
-            "Total Price", format_price(total_price, price_segment.currency or default_currency)
+        # For round-trips and multi-city trips, the final segment carries the
+        # full combined fare for the chosen pair (falling back to segment 0 if
+        # Google omitted a return-row fare, e.g. in some premium-cabin queries).
+        price_segment = (
+            flight_segments[-1]
+            if (is_multi_city or flight_segments[-1].price is not None)
+            else flight_segments[0]
         )
+        total_price = price_segment.price
+        price_currency = (
+            price_segment.currency or flight_segments[0].currency or default_currency
+        )
+        table.add_row("Total Price", format_price(total_price, price_currency))
 
         total_duration = sum(flight.duration for flight in flight_segments)
         table.add_row("Total Duration", format_duration(total_duration))
         total_stops = sum(flight.stops for flight in flight_segments)
         table.add_row("Total Stops", str(total_stops))
 
-        # Self-transfer / mixed-cabin warnings
-        if price_segment.self_transfer:
+        # Self-transfer / mixed-cabin warnings (check all segments, not just the priced one)
+        if any(flight.self_transfer for flight in flight_segments):
             table.add_row("Self transfer", "yes (separate tickets)")
-        if price_segment.mixed_cabin:
+        if any(flight.mixed_cabin for flight in flight_segments):
             table.add_row("Mixed cabin", "yes")
 
         # Per-flight booking deep-link (when available)
